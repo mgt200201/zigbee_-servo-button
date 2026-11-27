@@ -1,0 +1,34 @@
+# TLSR8258 Zigbee 舵机机械开关
+
+基于 Telink Zigbee SDK，配网和按键状态机沿用温湿度计工程的实现思路。目标板为 TLSR8258F1KAT32（1 MiB Flash），Zigbee 角色为休眠终端。
+
+| 板上网络 | 固件用途 |
+| --- | --- |
+| PC2 / U5.22 / H3.1 | PWM0，50 Hz，控制 SG90 |
+| PA1 / U5.4 / TPS22917 ON | 高电平给 MT3608 和舵机供电 |
+| PB6 / U5.16 | 低电平按键，可唤醒设备 |
+| PD4 / U5.1 | 高电平点亮配网 LED |
+
+## 编译和烧录
+
+需要 GNU Make、Telink TC32 工具链和 Python 3。烧录另外需要兼容 TlsrPgm 的编程器及 pyserial。
+
+```powershell
+make -j4
+make flash DOWNLOAD_PORT=COM3
+```
+
+工具链默认位于 `C:/TelinkSDK/opt/tc32/bin/tc32`。其他路径用 `make COMPILE_PREFIX=...` 指定，前缀以 `tc32` 结尾。输出为 `out/TLSR8258_servoButton.bin`，烧录起始地址为 `0x00000`。SDK 和链接所需的预编译库随仓库提供，构建产物由 Git 忽略。本版使用有线烧录。
+
+## 配网与控制
+
+1. 让网关开启允许加入。新设备上电后进入约 180 秒配网窗口，LED 闪烁。默认扫描 Zigbee 信道 11–26。
+2. **单击**本地按键切换目标位置，已入网时同步上报。**双击**重新开启配网窗口或主动重连。按住 **5 秒后松手**恢复 Zigbee 网络出厂状态。
+3. 网关通过 HA Profile `0x0104`、端点 **1** 的 On/Off 服务簇 `0x0006` 发送 Off、On、Toggle。设备动作结束后上报 OnOff 属性。默认每秒轮询一次父节点，入网后或按键激活时短暂改为 250 ms。
+4. Zigbee2MQTT 如未识别模型 `ServoButton1`，可使用 [外部转换器](zigbee2mqtt/servo-button.mjs)。复制到网关的 `external_converters` 目录，按 [Zigbee2MQTT 文档](https://www.zigbee2mqtt.io/advanced/more/external_converters.html) 加载。
+
+## 舵机时序与校准
+
+动作时先打开 PA1，等待 **60 ms** 让电源建立，再输出 **600 ms** 的 PWM。PWM 停止后 PC2 先拉低，随后 PA1 拉低切断舵机供电。休眠期间两脚保持低电平。冷启动恢复最后一次完成的命令状态，不主动驱动舵机。
+
+默认 Off 为 **1300 µs**，On 为 **1700 µs**。两个位置及等待时长在 [板级配置](src/include/board_8258_servo.h) 中可调。先拆下舵机摇臂，用示波器确认 H3 的电压和时序，再按机构的实际行程校准两端，避免舵机顶死。OnOff 表示固件最后执行的目标位置，板上没有机械状态反馈，断电后舵机也不会保持扭矩。

@@ -1,0 +1,24 @@
+# Firmware build output
+/out/
+/build/
+*.o
+*.d
+*.elf
+*.lst
+*.map
+*.bin
+*.hex
+*.zigbee
+*.ota
+
+# Local configuration and caches
+/.vscode/
+/.idea/
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
