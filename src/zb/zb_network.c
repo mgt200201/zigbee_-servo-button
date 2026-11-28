@@ -5,7 +5,7 @@
 #include "zb_cluster.h"
 #include "zb_network.h"
 
-#define POLL_IDLE_MS 1000
+#define POLL_IDLE_MS 2000
 #define POLL_FAST_MS 250
 #define POLL_FAST_WINDOW_MS 30000
 #define COMMISSION_WINDOW_MS 180000
@@ -87,7 +87,7 @@ static int32_t attempt_join(void *arg)
 {
     (void)arg;
     retryTimer = NULL;
-    if (resetPending || zb_isDeviceJoinedNwk()) {
+    if (resetPending) {
         rejoining = FALSE;
         app_refresh_led();
         return -1;
@@ -105,7 +105,7 @@ static int32_t attempt_join(void *arg)
             }
         } else {
             ++rejoinAttempts;
-            if (zb_rejoinReq(APP_ZIGBEE_CHANNEL_MASK, g_bdbAttrs.scanDuration) != RET_OK) {
+            if (zb_rejoinReq(zb_apsChannelMaskGet(), g_bdbAttrs.scanDuration) != RET_OK) {
                 rejoin_failed();
             }
         }
@@ -122,14 +122,14 @@ static void schedule_join(u32 delayMs)
     }
 }
 
-static void start_commissioning(void)
+static void start_commissioning(u32 delayMs)
 {
     stop_commissioning();
     commissionTimer = TL_ZB_TIMER_SCHEDULE(stop_commissioning_timer, NULL, COMMISSION_WINDOW_MS);
     commissioning = commissionTimer != NULL;
     app_refresh_led();
     if (commissioning) {
-        schedule_join(500 + zb_random() % 1000);
+        schedule_join(delayMs);
     }
 }
 
@@ -147,7 +147,7 @@ static void bdb_initialized(u8 status, u8 hasNetwork)
     if (status == BDB_INIT_STATUS_SUCCESS && hasNetwork) {
         joined();
     } else if (zb_isDeviceFactoryNew()) {
-        start_commissioning();
+        start_commissioning(500 + zb_random() % 1000);
     } else {
         schedule_join(1000);
     }
@@ -173,8 +173,12 @@ static void bdb_result(u8 status, void *arg)
         }
         break;
     case BDB_COMMISSION_STA_PARENT_LOST:
-        rejoinAttempts = 0;
-        schedule_join(1000);
+        if (rejoining) {
+            rejoin_failed();
+        } else {
+            rejoinAttempts = 0;
+            schedule_join(1000);
+        }
         break;
     case BDB_COMMISSION_STA_REJOIN_FAILURE:
         rejoin_failed();
@@ -247,14 +251,22 @@ void zb_network_start(af_simple_descriptor_t *endpoint)
 
 void zb_network_request_join(void)
 {
-    if (zb_isDeviceFactoryNew()) {
-        start_commissioning();
-    } else if (!zb_isDeviceJoinedNwk()) {
-        rejoinAttempts = 0;
-        schedule_join(1);
-    } else {
-        zb_network_fast_poll();
+    if (resetPending) {
+        return;
     }
+    if (zb_isDeviceFactoryNew()) {
+        start_commissioning(1);
+        return;
+    }
+    /* With no retry timer, the stack is already handling a rejoin request. */
+    if (rejoining && !retryTimer) {
+        return;
+    }
+    if (retryTimer) {
+        TL_ZB_TIMER_CANCEL(&retryTimer);
+    }
+    rejoinAttempts = 0;
+    schedule_join(1);
 }
 
 void zb_network_factory_reset(void)

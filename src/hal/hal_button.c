@@ -131,7 +131,7 @@ static void buttonScan(void)
         buttons[0].state = APP_FACTORY_NEW_SET_CHECK;
         buttons[0].ctn++;
 
-        /* 按下事件交给上层：开快轮询窗口 + 上报 Identify */
+        /* 按下事件交给上层：开快轮询窗口 */
         buttonDispatch(HAL_BTN_EVENT_PRESS);
 
 #if UART_PRINTF_MODE

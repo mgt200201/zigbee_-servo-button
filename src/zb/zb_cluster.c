@@ -6,6 +6,7 @@
 
 #define APP_ENDPOINT 1
 #define COORDINATOR_ENDPOINT 1
+#define BUTTON_IDENTIFY_SEC 5
 
 static u8 currentPosition;
 static u16 identifyTime;
@@ -16,10 +17,12 @@ static ev_timer_event_t *reportTimer;
 static const u16 serverClusters[] = {
     ZCL_CLUSTER_GEN_BASIC, ZCL_CLUSTER_GEN_IDENTIFY, ZCL_CLUSTER_GEN_ON_OFF,
 };
+static const u16 clientClusters[] = {ZCL_CLUSTER_GEN_IDENTIFY};
 
 static af_simple_descriptor_t endpoint = {
     HA_PROFILE_ID, HA_DEV_ONOFF_OUTPUT, APP_ENDPOINT, 1, 0,
-    sizeof(serverClusters) / sizeof(serverClusters[0]), 0, (u16 *)serverClusters, NULL,
+    sizeof(serverClusters) / sizeof(serverClusters[0]), sizeof(clientClusters) / sizeof(clientClusters[0]),
+    (u16 *)serverClusters, (u16 *)clientClusters,
 };
 
 static u8 zclVersion = 3;
@@ -78,6 +81,22 @@ void zb_cluster_report_position(void)
         reportAttempts = 0;
         reportTimer = TL_ZB_TIMER_SCHEDULE(report_position, NULL, 30);
     }
+}
+
+void zb_cluster_send_identify(void)
+{
+    if (!zb_isDeviceJoinedNwk() || zb_network_is_resetting()) {
+        return;
+    }
+
+    epInfo_t destination;
+    TL_SETSTRUCTCONTENT(destination, 0);
+    destination.dstAddrMode = APS_SHORT_DSTADDR_WITHEP;
+    destination.dstAddr.shortAddr = 0x0000;
+    destination.dstEp = COORDINATOR_ENDPOINT;
+    destination.profileId = HA_PROFILE_ID;
+
+    zcl_identify_identifyCmd(APP_ENDPOINT, &destination, FALSE, BUTTON_IDENTIFY_SEC, 0);
 }
 
 static int32_t identify_countdown(void *arg)

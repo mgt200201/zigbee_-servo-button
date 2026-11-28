@@ -46,6 +46,7 @@ static void button_event(hal_button_event_t event)
         }
         break;
     case HAL_BTN_EVENT_SINGLE_CLICK:
+        zb_cluster_send_identify();
         app_servo_command(APP_SERVO_TOGGLE);
         break;
     case HAL_BTN_EVENT_DOUBLE_CLICK:
