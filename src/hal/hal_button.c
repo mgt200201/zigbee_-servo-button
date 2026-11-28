@@ -1,20 +1,33 @@
 #include "tl_common.h"
-#include "zb_api.h"
-#include "zcl_include.h"
-
-#include "app_main.h"
+#include "hal_button.h"
 
 /*********************************************************************
  * 按键 HAL —— 只负责 GPIO 电平、20 ms 去抖、单击/双击/长按判定，
  * 通过回调把事件抛给上层，不包含任何配网/上报等业务逻辑。
  *********************************************************************/
 
+enum {
+    APP_STATE_NORMAL,
+    APP_STATE_RELEASE,
+    APP_FACTORY_NEW_SET_CHECK,
+    APP_FACTORY_NEW_DOING
+};
+
+typedef struct {
+    uint8_t     ctn;
+    uint32_t    pressed_time;
+    uint32_t    released_time;
+    uint8_t     state;
+} button_t;
+
+static button_t buttons[MAX_BUTTON_NUM];
+static u8 keyPressed;
 static hal_button_cb_t s_eventCb = NULL;
 
 /* 按键扫描的边沿/去抖状态。
- * 必须和 g_appCtx 里的按键状态一起在初始化时复位：
+ * 必须和 按键状态一起在初始化时复位：
  * 深度休眠唤醒会重跑 main() -> user_init() -> hal_button_init()，
- * 若只清 g_appCtx 而保留这里的 stable，按键一直按住时没有新的边沿，
+ * 若只清按键状态而保留这里的 stable，按键一直按住时没有新的边沿，
  * 按下事件就再也不会产生（长按偶发失效的根源）。 */
 static uint8_t  s_rawLast = 1;
 static uint8_t  s_stable  = 1;
@@ -46,13 +59,13 @@ void hal_button_init(hal_button_cb_t cb)
     gpio_setup_up_down_resistor(BUTTON, PM_PIN_PULLUP_10K);
 
     for (u8 i = 0; i < MAX_BUTTON_NUM; i++) {
-        g_appCtx.button[i].ctn = 0;
-        g_appCtx.button[i].state = APP_STATE_NORMAL;
+        buttons[i].ctn = 0;
+        buttons[i].state = APP_STATE_NORMAL;
     }
 
     /* 与扫描状态一起复位，保证每次（含休眠唤醒后的）初始化都能重新识别
      * 当前按键电平 */
-    g_appCtx.keyPressed = 0;
+    keyPressed = 0;
     s_rawLast = 1;
     s_stable  = 1;
     s_tChange = clock_time();
@@ -65,8 +78,8 @@ void hal_button_init(hal_button_cb_t cb)
 
 static void buttonKeepPressed(u8 btNum)
 {
-    g_appCtx.button[btNum-1].state = APP_FACTORY_NEW_DOING;
-    g_appCtx.button[btNum-1].ctn = 0;
+    buttons[btNum-1].state = APP_FACTORY_NEW_DOING;
+    buttons[btNum-1].ctn = 0;
 
     if (btNum == VK_SW1) {
         buttonDispatch(HAL_BTN_EVENT_LONG_PRESS);
@@ -75,9 +88,9 @@ static void buttonKeepPressed(u8 btNum)
 
 static void buttonCheckCommand(uint8_t btNum)
 {
-    g_appCtx.button[btNum-1].state = APP_STATE_NORMAL;
+    buttons[btNum-1].state = APP_STATE_NORMAL;
 
-    switch (g_appCtx.button[btNum-1].ctn) {
+    switch (buttons[btNum-1].ctn) {
         case 1:  buttonDispatch(HAL_BTN_EVENT_SINGLE_CLICK);    break;
         case 2:  buttonDispatch(HAL_BTN_EVENT_DOUBLE_CLICK);    break;
         case 3:  buttonDispatch(HAL_BTN_EVENT_TRIPLE_CLICK);    break;
@@ -85,7 +98,7 @@ static void buttonCheckCommand(uint8_t btNum)
         default: break;
     }
 
-    g_appCtx.button[btNum-1].ctn = 0;
+    buttons[btNum-1].ctn = 0;
 }
 
 /*********************************************************************
@@ -113,10 +126,10 @@ static void buttonScan(void)
     s_stable = raw;
 
     if (s_stable == 0) {                /* 按下 */
-        g_appCtx.keyPressed = 1;
-        g_appCtx.button[0].pressed_time = clock_time();
-        g_appCtx.button[0].state = APP_FACTORY_NEW_SET_CHECK;
-        g_appCtx.button[0].ctn++;
+        keyPressed = 1;
+        buttons[0].pressed_time = clock_time();
+        buttons[0].state = APP_FACTORY_NEW_SET_CHECK;
+        buttons[0].ctn++;
 
         /* 按下事件交给上层：开快轮询窗口 + 上报 Identify */
         buttonDispatch(HAL_BTN_EVENT_PRESS);
@@ -125,18 +138,18 @@ static void buttonScan(void)
         printf("KEY down\r\n");
 #endif
     } else {                            /* 松开 */
-        g_appCtx.keyPressed = 0;
+        keyPressed = 0;
 
         /* 松手和"按满 5 s"的判定可能落在同一轮扫描里：
          * 原来的写法一松手就把状态改成 RELEASE，随后的长按检查被跳过，
          * 结果按满 5 s 但刚好在松手瞬间被判成长按失效。
          * 这里在松手分支先补判一次。 */
-        if (g_appCtx.button[0].state == APP_FACTORY_NEW_SET_CHECK &&
-            clock_time_exceed(g_appCtx.button[0].pressed_time, 5000000u)) {
+        if (buttons[0].state == APP_FACTORY_NEW_SET_CHECK &&
+            clock_time_exceed(buttons[0].pressed_time, 5000000u)) {
             buttonKeepPressed(VK_SW1);
         } else {
-            g_appCtx.button[0].released_time = clock_time();
-            g_appCtx.button[0].state = APP_STATE_RELEASE;
+            buttons[0].released_time = clock_time();
+            buttons[0].state = APP_STATE_RELEASE;
         }
 #if UART_PRINTF_MODE
         printf("KEY up\r\n");
@@ -149,14 +162,14 @@ void hal_button_scan(void)
     buttonScan();
 
     for (uint8_t i = 0; i < MAX_BUTTON_NUM; i++) {
-        if (g_appCtx.button[i].state == APP_FACTORY_NEW_SET_CHECK) {
-            if (clock_time_exceed(g_appCtx.button[i].pressed_time, 5000000u)) {
+        if (buttons[i].state == APP_FACTORY_NEW_SET_CHECK) {
+            if (clock_time_exceed(buttons[i].pressed_time, 5000000u)) {
                 buttonKeepPressed(i+1);
             }
         }
 
-        if (g_appCtx.button[i].state == APP_STATE_RELEASE) {
-            if (clock_time_exceed(g_appCtx.button[i].released_time, 250000u)) {
+        if (buttons[i].state == APP_STATE_RELEASE) {
+            if (clock_time_exceed(buttons[i].released_time, 250000u)) {
                 buttonCheckCommand(i+1);
             }
         }
@@ -178,7 +191,7 @@ void hal_button_scan(void)
 
 u8 hal_button_is_busy(void)
 {
-    if (g_appCtx.keyPressed) {
+    if (keyPressed) {
         return true;
     }
 
@@ -189,7 +202,7 @@ u8 hal_button_is_busy(void)
     }
 
     for (uint8_t i = 0; i < MAX_BUTTON_NUM; i++) {
-        if (g_appCtx.button[i].ctn) return true;
+        if (buttons[i].ctn) return true;
     }
 
     return false;

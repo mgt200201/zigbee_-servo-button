@@ -172,13 +172,6 @@ secondary-outputs: $(BIN_FILE) $(LST_FILE) $(SIZEDUMMY)
 # ===========================================================================
 ifeq ($(OS),Windows_NT)
 
-# 生成 “if not exist <dir> mkdir <dir>” 形式的命令
-MKDIR_CMD = if not exist "$(subst /,\,$(1))" mkdir "$(subst /,\,$(1))"
-
-pre-build:
-	@$(call MKDIR_CMD,$(OUT_PATH))
-	@$(foreach s,$(OUT_DIR),$(call MKDIR_CMD,$(OUT_PATH)$(s)) &) echo 'Create output directories done'
-
 clean-project:
 	-@if exist "$(subst /,\,$(ELF_FILE))" del /Q "$(subst /,\,$(ELF_FILE))"
 	-@if exist "$(subst /,\,$(LST_FILE))" del /Q "$(subst /,\,$(LST_FILE))"
@@ -191,9 +184,6 @@ clean:
 
 else
 
-pre-build:
-	@mkdir -p $(OUT_PATH) $(foreach s,$(OUT_DIR),$(OUT_PATH)$(s))
-
 clean-project:
 	-@rm -f $(ELF_FILE) $(LST_FILE) $(BIN_FILE) $(OUT_PATH)/*.zigbee
 
@@ -201,6 +191,9 @@ clean:
 	-@rm -rf $(OUT_PATH) *.zigbee
 
 endif
+
+pre-build:
+	@$(PYTHON) tools/create_build_dirs.py "$(OUT_PATH)" $(foreach dir,$(sort $(OUT_DIR)),"$(OUT_PATH)$(dir)")
 
 .PHONY: all clean clean-project flash erase-flash reset sizedummy pre-build
 .SECONDARY: main-build

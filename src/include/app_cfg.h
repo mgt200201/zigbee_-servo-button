@@ -54,7 +54,7 @@
 #define MODULE_UART_ENABLE OFF
 
 #define ZCL_BASIC_MFG_NAME {8,'X','i','a','o','N','i','a','n'}
-#define ZCL_BASIC_MODEL_ID {12,'S','e','r','v','o','B','u','t','t','o','n','1'}
+#define ZCL_BASIC_MODEL_ID {12,'S','e','r','v','o','F','l','i','p','_','0','1'}
 #define ZCL_ON_OFF_SUPPORT ON
 #define ZCL_LEVEL_CTRL_SUPPORT OFF
 #define ZCL_GROUP_SUPPORT OFF

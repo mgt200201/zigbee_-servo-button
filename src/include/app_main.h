@@ -1,10 +1,10 @@
 #pragma once
 
-#include "hal/hal_button.h"
+typedef enum {
+    APP_SERVO_OFF,
+    APP_SERVO_ON,
+    APP_SERVO_TOGGLE,
+} app_servo_command_t;
 
-typedef struct {
-    button_t button[MAX_BUTTON_NUM];
-    u8 keyPressed;
-} app_ctx_t;
-
-extern app_ctx_t g_appCtx;
+void app_servo_command(app_servo_command_t command);
+void app_refresh_led(void);

@@ -1,0 +1,186 @@
+#include "tl_common.h"
+#include "zcl_include.h"
+#include "app_main.h"
+#include "zb_cluster.h"
+#include "zb_network.h"
+
+#define APP_ENDPOINT 1
+#define COORDINATOR_ENDPOINT 1
+
+static u8 currentPosition;
+static u16 identifyTime;
+static ev_timer_event_t *identifyTimer;
+static u8 reportAttempts;
+static ev_timer_event_t *reportTimer;
+
+static const u16 serverClusters[] = {
+    ZCL_CLUSTER_GEN_BASIC, ZCL_CLUSTER_GEN_IDENTIFY, ZCL_CLUSTER_GEN_ON_OFF,
+};
+
+static af_simple_descriptor_t endpoint = {
+    HA_PROFILE_ID, HA_DEV_ONOFF_OUTPUT, APP_ENDPOINT, 1, 0,
+    sizeof(serverClusters) / sizeof(serverClusters[0]), 0, (u16 *)serverClusters, NULL,
+};
+
+static u8 zclVersion = 3;
+static u8 powerSource = POWER_SOURCE_BATTERY;
+static const u8 manufacturer[] = ZCL_BASIC_MFG_NAME;
+static const u8 model[] = ZCL_BASIC_MODEL_ID;
+static const u8 firmwareVersion[] = ZCL_BASIC_SW_BUILD_ID;
+static u16 clusterRevision = 1;
+
+static const zclAttrInfo_t basicAttrs[] = {
+    {ZCL_ATTRID_BASIC_ZCL_VER, ZCL_DATA_TYPE_UINT8, ACCESS_CONTROL_READ, &zclVersion},
+    {ZCL_ATTRID_BASIC_MFR_NAME, ZCL_DATA_TYPE_CHAR_STR, ACCESS_CONTROL_READ, (u8 *)manufacturer},
+    {ZCL_ATTRID_BASIC_MODEL_ID, ZCL_DATA_TYPE_CHAR_STR, ACCESS_CONTROL_READ, (u8 *)model},
+    {ZCL_ATTRID_BASIC_POWER_SOURCE, ZCL_DATA_TYPE_ENUM8, ACCESS_CONTROL_READ, &powerSource},
+    {ZCL_ATTRID_BASIC_SW_BUILD_ID, ZCL_DATA_TYPE_CHAR_STR, ACCESS_CONTROL_READ, (u8 *)firmwareVersion},
+    {ZCL_ATTRID_GLOBAL_CLUSTER_REVISION, ZCL_DATA_TYPE_UINT16, ACCESS_CONTROL_READ, (u8 *)&clusterRevision},
+};
+
+static const zclAttrInfo_t identifyAttrs[] = {
+    {ZCL_ATTRID_IDENTIFY_TIME, ZCL_DATA_TYPE_UINT16, ACCESS_CONTROL_READ | ACCESS_CONTROL_WRITE, (u8 *)&identifyTime},
+    {ZCL_ATTRID_GLOBAL_CLUSTER_REVISION, ZCL_DATA_TYPE_UINT16, ACCESS_CONTROL_READ, (u8 *)&clusterRevision},
+};
+
+static const zclAttrInfo_t switchAttrs[] = {
+    {ZCL_ATTRID_ONOFF, ZCL_DATA_TYPE_BOOLEAN, ACCESS_CONTROL_READ | ACCESS_CONTROL_REPORTABLE, &currentPosition},
+    {ZCL_ATTRID_GLOBAL_CLUSTER_REVISION, ZCL_DATA_TYPE_UINT16, ACCESS_CONTROL_READ, (u8 *)&clusterRevision},
+};
+
+static int32_t report_position(void *arg)
+{
+    (void)arg;
+    if (!zb_isDeviceJoinedNwk()) {
+        reportTimer = NULL;
+        return -1;
+    }
+
+    epInfo_t destination;
+    TL_SETSTRUCTCONTENT(destination, 0);
+    destination.dstAddrMode = APS_SHORT_DSTADDR_WITHEP;
+    destination.dstAddr.shortAddr = 0x0000;
+    destination.dstEp = COORDINATOR_ENDPOINT;
+    destination.profileId = HA_PROFILE_ID;
+
+    status_t status = zcl_sendReportCmd(APP_ENDPOINT, &destination, TRUE, ZCL_FRAME_SERVER_CLIENT_DIR,
+        ZCL_CLUSTER_GEN_ON_OFF, ZCL_ATTRID_ONOFF, ZCL_DATA_TYPE_BOOLEAN, &currentPosition);
+    if (status != ZCL_STA_SUCCESS && ++reportAttempts < 3) {
+        return 250;
+    }
+    reportTimer = NULL;
+    return -1;
+}
+
+void zb_cluster_report_position(void)
+{
+    if (zb_isDeviceJoinedNwk() && !reportTimer) {
+        reportAttempts = 0;
+        reportTimer = TL_ZB_TIMER_SCHEDULE(report_position, NULL, 30);
+    }
+}
+
+static int32_t identify_countdown(void *arg)
+{
+    (void)arg;
+    if (identifyTime) {
+        --identifyTime;
+    }
+    if (identifyTime) {
+        return 0;
+    }
+    identifyTimer = NULL;
+    app_refresh_led();
+    return -1;
+}
+
+static void sync_identify_timer(void)
+{
+    if (!identifyTime && identifyTimer) {
+        TL_ZB_TIMER_CANCEL(&identifyTimer);
+        identifyTimer = NULL;
+    } else if (identifyTime && !identifyTimer && !zb_network_is_resetting()) {
+        identifyTimer = TL_ZB_TIMER_SCHEDULE(identify_countdown, NULL, 1000);
+        if (!identifyTimer) {
+            identifyTime = 0;
+        }
+    }
+    app_refresh_led();
+}
+
+static status_t identify_command(zclIncomingAddrInfo_t *address, u8 command, void *payload)
+{
+    if (address->dirCluster != ZCL_FRAME_CLIENT_SERVER_DIR) {
+        return ZCL_STA_UNSUP_CLUSTER_COMMAND;
+    }
+    if (command == ZCL_CMD_IDENTIFY) {
+        identifyTime = ((zcl_identify_cmdPayload_t *)payload)->identify.identifyTime;
+        if (identifyTimer) {
+            TL_ZB_TIMER_CANCEL(&identifyTimer);
+            identifyTimer = NULL;
+        }
+        sync_identify_timer();
+        return ZCL_STA_SUCCESS;
+    }
+    return command == ZCL_CMD_IDENTIFY_QUERY ? ZCL_STA_SUCCESS : ZCL_STA_UNSUP_CLUSTER_COMMAND;
+}
+
+static status_t switch_command(zclIncoming_t *command)
+{
+    if (command->addrInfo.dirCluster != ZCL_FRAME_CLIENT_SERVER_DIR) {
+        return ZCL_STA_UNSUP_CLUSTER_COMMAND;
+    }
+    if (command->dataLen != 0) {
+        return ZCL_STA_MALFORMED_COMMAND;
+    }
+    if (zb_network_is_resetting()) {
+        return ZCL_STA_ACTION_DENIED;
+    }
+    switch (command->hdr.cmd) {
+    case ZCL_CMD_ONOFF_OFF:
+        app_servo_command(APP_SERVO_OFF);
+        return ZCL_STA_SUCCESS;
+    case ZCL_CMD_ONOFF_ON:
+        app_servo_command(APP_SERVO_ON);
+        return ZCL_STA_SUCCESS;
+    case ZCL_CMD_ONOFF_TOGGLE:
+        app_servo_command(APP_SERVO_TOGGLE);
+        return ZCL_STA_SUCCESS;
+    default:
+        return ZCL_STA_UNSUP_CLUSTER_COMMAND;
+    }
+}
+
+af_simple_descriptor_t *zb_cluster_init(u8 initialPosition)
+{
+    currentPosition = initialPosition;
+    af_powerDescPowerModeUpdate(POWER_MODE_RECEIVER_COMES_PERIODICALLY);
+    zcl_init(NULL);
+    af_endpointRegister(APP_ENDPOINT, &endpoint, zcl_rx_handler, NULL);
+    zcl_reportingTabInit();
+    zcl_basic_register(APP_ENDPOINT, MANUFACTURER_CODE_NONE, sizeof(basicAttrs) / sizeof(basicAttrs[0]), basicAttrs, NULL);
+    zcl_identify_register(APP_ENDPOINT, MANUFACTURER_CODE_NONE, sizeof(identifyAttrs) / sizeof(identifyAttrs[0]), identifyAttrs, identify_command);
+    zcl_registerCluster(APP_ENDPOINT, ZCL_CLUSTER_GEN_ON_OFF, MANUFACTURER_CODE_NONE,
+        sizeof(switchAttrs) / sizeof(switchAttrs[0]), switchAttrs, switch_command, NULL);
+
+    return &endpoint;
+}
+
+void zb_cluster_poll(void)
+{
+    /* Also observes direct writes to the Identify Time attribute. */
+    if ((identifyTime != 0) != (identifyTimer != NULL)) {
+        sync_identify_timer();
+    }
+}
+
+bool zb_cluster_is_identifying(void)
+{
+    return identifyTime != 0;
+}
+
+void zb_cluster_set_position(u8 position)
+{
+    currentPosition = position;
+    zb_cluster_report_position();
+}

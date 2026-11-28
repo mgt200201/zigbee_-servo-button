@@ -1,8 +1,8 @@
 import {onOff} from 'zigbee-herdsman-converters/lib/modernExtend';
 
 export default {
-    zigbeeModel: ['ServoButton1'],
-    model: 'ServoButton1',
+    zigbeeModel: ['ServoFlip_01', 'ServoButton1'],
+    model: 'ServoFlip_01',
     vendor: 'XiaoNian',
     description: 'Battery-powered Zigbee servo button actuator',
     extend: [onOff({configureReporting: false, powerOnBehavior: false})],

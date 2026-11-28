@@ -9,6 +9,19 @@
 | PB6 / U5.16 | 低电平按键，可唤醒设备 |
 | PD4 / U5.1 | 高电平点亮配网 LED |
 
+## 代码结构
+
+目录沿用温湿度计工程的分层。调舵机行程或更换引脚时，从板级配置改起。
+
+| 路径 | 职责 |
+| --- | --- |
+| `src/common/` | MCU 启动、主循环、SDK 启动公共配置 |
+| `src/include/` | 板级引脚、PWM 参数、协议栈和版本配置 |
+| `src/hal/` | 按键消抖、PD4 LED、PC2 PWM 和 PA1 电源时序 |
+| `src/svc/` | 舵机目标和 NV 状态、按键唤醒与低功耗入口 |
+| `src/zb/` | 配网、重连、退网重启，ZCL 端点、命令和状态上报 |
+| `src/app_main.c` | 连接按键、舵机、LED 和 Zigbee 各模块 |
+
 ## 编译和烧录
 
 需要 GNU Make、Telink TC32 工具链和 Python 3。烧录另外需要兼容 TlsrPgm 的编程器及 pyserial。
@@ -23,9 +36,17 @@ make flash DOWNLOAD_PORT=COM3
 ## 配网与控制
 
 1. 让网关开启允许加入。新设备上电后进入约 180 秒配网窗口，LED 闪烁。默认扫描 Zigbee 信道 11–26。
-2. **单击**本地按键切换目标位置，已入网时同步上报。**双击**重新开启配网窗口或主动重连。按住 **5 秒后松手**恢复 Zigbee 网络出厂状态。
+2. **单击**本地按键切换目标位置，已入网时同步上报。**双击**重新开启配网窗口或主动重连。按住 **5 秒**即触发 Zigbee 网络恢复出厂，LED 亮起后即可松手。设备重启后自动进入配网窗口，LED 每 500 ms 翻转。
 3. 网关通过 HA Profile `0x0104`、端点 **1** 的 On/Off 服务簇 `0x0006` 发送 Off、On、Toggle。设备动作结束后上报 OnOff 属性。默认每秒轮询一次父节点，入网后或按键激活时短暂改为 250 ms。
-4. Zigbee2MQTT 如未识别模型 `ServoButton1`，可使用 [外部转换器](zigbee2mqtt/servo-button.mjs)。复制到网关的 `external_converters` 目录，按 [Zigbee2MQTT 文档](https://www.zigbee2mqtt.io/advanced/more/external_converters.html) 加载。
+4. Zigbee2MQTT 如未识别模型 `ServoFlip_01`，可使用 [外部转换器](zigbee2mqtt/servo-button.mjs)。复制到网关的 `external_converters` 目录，按 [Zigbee2MQTT 文档](https://www.zigbee2mqtt.io/advanced/more/external_converters.html) 加载。
+
+### 状态灯（PD4）
+
+- 配网：500 ms 亮、500 ms 灭。配网成功或配网窗口超时后熄灭。
+- 原网络重连：100 ms 亮、100 ms 灭。成功或三次尝试失败后退出重连指示。
+- 长按确认：常亮提示恢复出厂已触发，重启后切换为配网闪烁。
+- 网关 Identify：500 ms 亮、500 ms 灭，结束后恢复网络状态指示。配网、重连和恢复出厂优先显示。
+- 普通待机：熄灭。
 
 ## 舵机时序与校准
 
