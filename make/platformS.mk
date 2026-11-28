@@ -10,7 +10,7 @@ $(OUT_PATH)/platform/boot/8258/cstartup_8258.o
 
 
 # Each subdirectory must supply rules for building sources it contributes
-$(OUT_PATH)/platform/boot/%.o: $(SDK_PATH)/platform/boot/%.S
+$(OUT_PATH)/platform/boot/%.o: $(SDK_PATH)/platform/boot/%.S $(SRC_PATH)/include/version_cfg.h $(SRC_PATH)/common/comm_cfg.h
 	@echo 'Building file: $<'
 	@$(CC) $(BOOT_FLAG) $(INCLUDE_PATHS) -c -o"$@" "$<"
 

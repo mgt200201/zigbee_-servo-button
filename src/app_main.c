@@ -21,6 +21,10 @@ void app_servo_command(app_servo_command_t command)
 
 void app_refresh_led(void)
 {
+    if (!zb_network_is_resetting() && zb_network_ota_active()) {
+        led_set_mode(LED_MODE_OTA);
+        return;
+    }
     switch (zb_network_state()) {
     case ZB_NETWORK_RESETTING:
         led_set_mode(LED_MODE_ON);

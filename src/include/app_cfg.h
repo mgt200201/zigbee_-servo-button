@@ -60,7 +60,7 @@
 #define ZCL_GROUP_SUPPORT OFF
 #define ZCL_POWER_CFG_SUPPORT OFF
 #define ZCL_POLL_CTRL_SUPPORT OFF
-#define ZCL_OTA_SUPPORT OFF
+#define ZCL_OTA_SUPPORT ON
 
 #include "version_cfg.h"
 #if CHIP_TYPE == TLSR_8258_1M

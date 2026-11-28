@@ -11,6 +11,9 @@ static u16 blink_interval(led_mode_t mode)
     if (mode == LED_MODE_SLOW) {
         return 500;
     }
+    if (mode == LED_MODE_OTA) {
+        return 200;
+    }
     return mode == LED_MODE_FAST ? 100 : 0;
 }
 

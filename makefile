@@ -53,6 +53,7 @@ MAKE_INCLUDES := ./make
 TOOLS_PATH := ./tools
 
 TL_CHECK = $(TOOLS_PATH)/tl_check_fw.py
+MAKE_OTA = $(TOOLS_PATH)/make_ota.py
 
 INCLUDE_PATHS := \
 -I$(SDK_PATH)/platform \
@@ -121,6 +122,7 @@ SIZEDUMMY :=
 LST_FILE := $(OUT_PATH)/$(PROJECT_NAME).lst
 BIN_FILE := $(OUT_PATH)/$(PROJECT_NAME).bin
 ELF_FILE := $(OUT_PATH)/$(PROJECT_NAME).elf
+OTA_SLOT_SIZE := 0x40000
 
 SIZEDUMMY += sizedummy
 
@@ -156,10 +158,12 @@ $(LST_FILE): $(ELF_FILE)
 	$(OBJDUMP) -x -D -l -S $(ELF_FILE) > $(LST_FILE)
 	@echo 'Finished building: $@'
 
-$(BIN_FILE): $(ELF_FILE)
+$(BIN_FILE): $(ELF_FILE) $(TL_CHECK) $(MAKE_OTA) makefile
 	@echo 'Create Flash image (binary format)'
 	@$(OBJCOPY) -v -O binary $(ELF_FILE) $(BIN_FILE)
 	@$(PYTHON) $(TL_CHECK) $(BIN_FILE)
+	@echo 'Create zigbee OTA file'
+	@$(PYTHON) $(MAKE_OTA) --max-size $(OTA_SLOT_SIZE) -ot "$(PROJECT_NAME)" "$(BIN_FILE)"
 
 sizedummy: $(ELF_FILE)
 	@echo 'Invoking: Print Size'

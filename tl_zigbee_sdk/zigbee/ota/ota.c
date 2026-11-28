@@ -507,7 +507,7 @@ static void ota_nwkAddrReq(addrExt_t extAddr)
 
 s32 ota_periodicQueryServerCb(void *arg)
 {
-	u16 seconds = ((u32)arg) & 0xffff;
+	u32 seconds = (u32)arg;
 
 	if(otaClientInfo.clientOtaFlg == OTA_FLAG_INIT_DONE){
 		if(ZB_IEEE_ADDR_IS_INVALID(zcl_attr_upgradeServerID)){
@@ -1510,7 +1510,7 @@ static status_t ota_queryNextImageRspHandler(zclIncomingAddrInfo_t *pAddrInfo, o
 		zcl_attr_downloadFileVer = pQueryNextImageRsp->fileVer;
 		g_otaCtx.downloadImageSize = pQueryNextImageRsp->imageSize;
 
-		u16 sectorNumUsed = g_otaCtx.downloadImageSize / FLASH_SECTOR_SIZE + 1;
+		u16 sectorNumUsed = (g_otaCtx.downloadImageSize + FLASH_SECTOR_SIZE - 1) / FLASH_SECTOR_SIZE;
 		u32 baseAddr = (mcuBootAddr) ? 0 : FLASH_ADDR_OF_OTA_IMAGE;
 
 #if UART_PRINTF_MODE && DEBUG_OTA

@@ -16,4 +16,5 @@ void zb_network_request_join(void);
 void zb_network_factory_reset(void);
 zb_network_state_t zb_network_state(void);
 bool zb_network_is_resetting(void);
+bool zb_network_ota_active(void);
 bool zb_network_keeps_awake(void);

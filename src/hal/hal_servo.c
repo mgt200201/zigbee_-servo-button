@@ -2,11 +2,18 @@
 #include "hal_servo.h"
 
 #define SERVO_PWM_CLOCK_HZ 1000000
+#define SERVO_MIN_PULSE_US 500
+#define SERVO_MAX_PULSE_US 2500
+
 #if (CLOCK_SYS_CLOCK_HZ % SERVO_PWM_CLOCK_HZ) != 0
 #error Servo PWM needs an integer 1 MHz clock divider
 #endif
-#if SERVO_PERIOD_US > 65535 || SERVO_OFF_US < 1000 || SERVO_OFF_US > 2000 || SERVO_ON_US < 1000 || SERVO_ON_US > 2000
-#error Servo PWM parameters are out of range
+#if SERVO_PERIOD_US <= SERVO_MAX_PULSE_US || SERVO_PERIOD_US > 65535
+#error Servo PWM period is out of range
+#endif
+#if SERVO_OFF_US < SERVO_MIN_PULSE_US || SERVO_OFF_US > SERVO_MAX_PULSE_US || \
+    SERVO_ON_US < SERVO_MIN_PULSE_US || SERVO_ON_US > SERVO_MAX_PULSE_US
+#error SG90 endpoint pulse width is out of range
 #endif
 
 static enum { SERVO_IDLE, SERVO_POWERING, SERVO_MOVING } phase;

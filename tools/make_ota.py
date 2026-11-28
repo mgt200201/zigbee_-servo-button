@@ -31,6 +31,8 @@ def main(args):
         header_size = 56
         firmware_len = len(firmware)
         total_image_size = firmware_len + header_size + 6
+        if args.max_size is not None and total_image_size > args.max_size:
+            raise SystemExit(f"OTA image is {total_image_size} bytes, exceeding the {args.max_size}-byte limit")
         manufacturer_code = int.from_bytes(firmware[18:20], byteorder='little')
         image_type = int.from_bytes(firmware[20:22], byteorder='little')
         file_version = args.set_version or int.from_bytes(firmware[2:6], byteorder='little')
@@ -70,7 +72,6 @@ def main(args):
                 ver_build,
             ))
         with open(out_filename, 'wb') as output:
-            bin_file.seek(0, 0)
             output.write(ota_hdr)
             output.write(firmware)
         print("%s was created with ZCL OTA Header." % out_filename)
@@ -81,6 +82,7 @@ if __name__ == '__main__':
     parser.add_argument("input_file", help="path to input file")
     parser.add_argument("-ot", '--output-title', help="replace original file name with the string")
     parser.add_argument("-o", '--output', help="path to output file")
+    parser.add_argument('--max-size', type=lambda x: int(x, 0), help="maximum OTA file size in bytes")
     # sync with g_zcl_basicAttrs.stackVersion
     parser.add_argument("-s", '--ota-version', type=int, help="OTA stack version", default=2)
     parser.add_argument("-v", '--set-version', type=lambda x: int(x, 0), help="Override version from BIN")

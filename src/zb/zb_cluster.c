@@ -17,7 +17,7 @@ static ev_timer_event_t *reportTimer;
 static const u16 serverClusters[] = {
     ZCL_CLUSTER_GEN_BASIC, ZCL_CLUSTER_GEN_IDENTIFY, ZCL_CLUSTER_GEN_ON_OFF,
 };
-static const u16 clientClusters[] = {ZCL_CLUSTER_GEN_IDENTIFY};
+static const u16 clientClusters[] = {ZCL_CLUSTER_GEN_IDENTIFY, ZCL_CLUSTER_OTA};
 
 static af_simple_descriptor_t endpoint = {
     HA_PROFILE_ID, HA_DEV_ONOFF_OUTPUT, APP_ENDPOINT, 1, 0,

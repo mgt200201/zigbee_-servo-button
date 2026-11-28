@@ -42,9 +42,9 @@ enum { VK_SW1 = 1 };
 #define BAUDRATE                115200
 #endif
 
-/* Adjust against the actual servo and linkage without the horn attached first. */
+/* SG90 positions based on the 500 to 2500 us reference range for 0 to 180 degrees. */
 #define SERVO_PERIOD_US         20000
-#define SERVO_OFF_US            1300
-#define SERVO_ON_US             1700
+#define SERVO_OFF_US            500   /* Nominal 0 degrees. */
+#define SERVO_ON_US             1167  /* Nominal 60 degrees. */
 #define SERVO_POWER_SETTLE_MS   60
-#define SERVO_MOVE_MS           600
+#define SERVO_MOVE_MS           850

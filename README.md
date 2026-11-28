@@ -31,7 +31,15 @@ make -j4
 make flash DOWNLOAD_PORT=COM3
 ```
 
-工具链默认位于 `C:/TelinkSDK/opt/tc32/bin/tc32`。其他路径用 `make COMPILE_PREFIX=...` 指定，前缀以 `tc32` 结尾。输出为 `out/TLSR8258_servoButton.bin`，烧录起始地址为 `0x00000`。SDK 和链接所需的预编译库随仓库提供，构建产物由 Git 忽略。本版使用有线烧录。
+工具链默认位于 `C:/TelinkSDK/opt/tc32/bin/tc32`。其他路径用 `make COMPILE_PREFIX=...` 指定，前缀以 `tc32` 结尾。有线烧录使用 `out/TLSR8258_servoButton.bin`，起始地址为 `0x00000`。编译同时在 `out/` 生成带版本号的 OTA 包，例如 `6565-0302-10023001-TLSR8258_servoButton_v1.0.2.zigbee`。SDK 和链接所需的预编译库随仓库提供，构建产物由 Git 忽略。
+
+### Zigbee OTA 升级
+
+1. 原固件未启用 OTA，先通过有线烧录安装具备 OTA 客户端的 `.bin`。更新 Zigbee2MQTT 外部转换器，让网关识别设备的 OTA 功能。已入网设备可重新访谈以读取新增的 OTA 客户端簇。[外部转换器](zigbee2mqtt/servo-button.mjs)
+2. 发布后续版本时，先递增 `APP_BUILD`（大版本或小版本变更时更新 `APP_RELEASE`），再执行 `make` 生成新的 `.zigbee`。当前包的厂商代码为 `0x6565`，镜像类型为 `0x0302`。[版本配置](src/include/version_cfg.h)
+3. 在 Zigbee2MQTT 中为设备提供本地 `.zigbee`，可直接指定文件或使用自定义 OTA 索引。传输期间设备保持唤醒，每 250 ms 轮询，校验通过后从新镜像启动。平时每 24 小时查询一次更新，也可响应网关发来的 Image Notify。[Zigbee2MQTT OTA 使用说明](https://www.zigbee2mqtt.io/guide/usage/ota_updates.html)
+
+1 MiB Flash 的两个镜像槽从 `0x00000` 和 `0x40000` 开始，各 256 KiB。NV 从 `0x80000` 开始。
 
 ## 配网与控制
 
@@ -46,10 +54,13 @@ make flash DOWNLOAD_PORT=COM3
 - 原网络重连：100 ms 亮、100 ms 灭。成功或三次尝试失败后退出重连指示。
 - 长按确认：常亮提示恢复出厂已触发，重启后切换为配网闪烁。
 - 网关 Identify：500 ms 亮、500 ms 灭，结束后恢复网络状态指示。配网、重连和恢复出厂优先显示。
+- OTA：200 ms 亮、200 ms 灭，传输结束后恢复网络状态指示或重启。
 - 普通待机：熄灭。
 
 ## 舵机时序与校准
 
-动作时先打开 PA1，等待 **60 ms** 让电源建立，再输出 **600 ms** 的 PWM。PWM 停止后 PC2 先拉低，随后 PA1 拉低切断舵机供电。休眠期间两脚保持低电平。冷启动恢复最后一次完成的命令状态，不主动驱动舵机。
+动作时先打开 PA1，等待 **60 ms** 让电源建立，再输出 **850 ms** 的 PWM。PWM 停止后 PC2 先拉低，随后 PA1 拉低切断舵机供电。休眠期间两脚保持低电平。冷启动恢复最后一次完成的命令状态，不主动驱动舵机。
 
-默认 Off 为 **1300 µs**，On 为 **1700 µs**。两个位置及等待时长在 [板级配置](src/include/board_8258_servo.h) 中可调。先拆下舵机摇臂，用示波器确认 H3 的电压和时序，再按机构的实际行程校准两端，避免舵机顶死。OnOff 表示固件最后执行的目标位置，板上没有机械状态反馈，断电后舵机也不会保持扭矩。
+SG90 的 PWM 周期为 **20 ms**。按 **500–2500 µs** 对应 **0–180°** 的参考范围换算，默认关（Off）为 **0° / 500 µs**，开（On）为 **60° / 1167 µs**。实际角度取决于舵机和机构，两个位置均可在板级配置中独立校准。[Renesas SG90 应用笔记](https://www.renesas.com/ja/document/apn/cm-258-flex-sensor-controlled-servo-motor) · [板级配置](src/include/board_8258_servo.h)
+
+先断开机械连杆，测试两个端点的实际角度。如果端点持续嗡响或已经碰到限位，把对应脉宽往 **1500 µs** 方向收回，每次调整 **50 µs**，再确认两端能自由到位后装回连杆。OnOff 表示固件最后执行的目标位置，板上没有机械状态反馈，断电后舵机也不会保持扭矩。

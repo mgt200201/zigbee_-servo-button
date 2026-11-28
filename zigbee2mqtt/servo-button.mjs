@@ -5,5 +5,6 @@ export default {
     model: 'ServoFlip_01',
     vendor: 'XiaoNian',
     description: 'Battery-powered Zigbee servo button actuator',
+    ota: true,
     extend: [onOff({configureReporting: false, powerOnBehavior: false})],
 };

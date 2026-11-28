@@ -1,5 +1,6 @@
 #include "tl_common.h"
 #include "zcl_include.h"
+#include "ota.h"
 #include "app_main.h"
 #include "svc/svc_servo.h"
 #include "zb_cluster.h"
@@ -14,10 +15,18 @@
 #define LEAVE_PERSIST_MS 300
 #define REJOIN_RETRY_MS 10000
 #define REJOIN_MAX_ATTEMPTS 3
+#define OTA_QUERY_INTERVAL_SEC (24u * 60u * 60u)
+
+#if !FLASH_CAP_SIZE_1M || BOOT_LOADER_MODE || FLASH_ADDR_OF_APP_FW != 0 || \
+    FLASH_ADDR_OF_OTA_IMAGE != 0x40000 || FLASH_OTA_IMAGE_MAX_SIZE != 0x40000 || \
+    NV_BASE_ADDRESS != 0x80000
+#error Servo OTA requires the TLSR8258 1 MiB dual-image Flash layout
+#endif
 
 static bool resetPending;
 static bool commissioning;
 static bool rejoining;
+static bool otaActive;
 static u8 rejoinAttempts;
 static ev_timer_event_t *commissionTimer;
 static ev_timer_event_t *resetTimer;
@@ -44,12 +53,48 @@ static int32_t end_fast_poll(void *arg)
 
 void zb_network_fast_poll(void)
 {
+    if (otaActive) {
+        return;
+    }
     if (pollTimer) {
         TL_ZB_TIMER_CANCEL(&pollTimer);
     }
     pollTimer = TL_ZB_TIMER_SCHEDULE(end_fast_poll, NULL, POLL_FAST_WINDOW_MS);
     zb_setPollRate(pollTimer ? POLL_FAST_MS : POLL_IDLE_MS);
 }
+
+static void ota_event(u8 event, u8 status)
+{
+    if (resetPending) {
+        return;
+    }
+    if (event == OTA_EVT_START && status == ZCL_STA_SUCCESS) {
+        otaActive = TRUE;
+        if (pollTimer) {
+            TL_ZB_TIMER_CANCEL(&pollTimer);
+        }
+        zb_setPollRate(POLL_FAST_MS);
+        app_refresh_led();
+    } else if (event == OTA_EVT_COMPLETE) {
+        otaActive = FALSE;
+        app_refresh_led();
+        if (status == ZCL_STA_SUCCESS) {
+            svc_servo_init();
+            ota_mcuReboot();
+        }
+        /* Restore normal polling if the transfer failed or the SDK declined to switch slots. */
+        zb_network_fast_poll();
+        ota_queryStart(OTA_QUERY_INTERVAL_SEC);
+    }
+}
+
+static ota_preamble_t otaImage = {
+    .fileVer = FILE_VERSION,
+    .imageType = IMAGE_TYPE,
+    .manufacturerCode = MANUFACTURER_CODE_TELINK,
+};
+
+static ota_callBack_t otaCallbacks = {ota_event};
 
 static void stop_commissioning(void)
 {
@@ -139,6 +184,9 @@ static void joined(void)
     stop_commissioning();
     rejoinAttempts = 0;
     zb_network_fast_poll();
+    if (!otaActive) {
+        ota_queryStart(OTA_QUERY_INTERVAL_SEC);
+    }
     zb_cluster_report_position();
 }
 
@@ -243,6 +291,7 @@ void zb_network_stack_init(void)
 
 void zb_network_start(af_simple_descriptor_t *endpoint)
 {
+    ota_init(OTA_TYPE_CLIENT, endpoint, &otaImage, &otaCallbacks);
     if (bdb_preInstallCodeLoad(&commissionSettings.linkKey.tcLinkKey.keyType, installCodeKey) == RET_OK) {
         commissionSettings.linkKey.tcLinkKey.key = installCodeKey;
     }
@@ -303,7 +352,12 @@ bool zb_network_is_resetting(void)
     return resetPending;
 }
 
+bool zb_network_ota_active(void)
+{
+    return otaActive;
+}
+
 bool zb_network_keeps_awake(void)
 {
-    return resetPending || commissioning || !bdb_isIdle();
+    return resetPending || commissioning || otaActive || !bdb_isIdle();
 }
