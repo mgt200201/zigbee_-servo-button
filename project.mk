@@ -3,6 +3,7 @@ OUT_DIR += /$(SRC_PATH) /$(SRC_PATH)/common /$(SRC_PATH)/hal /$(SRC_PATH)/svc /$
 OBJS += \
 $(OUT_PATH)/$(SRC_PATH)/common/main.o \
 $(OUT_PATH)/$(SRC_PATH)/app_main.o \
+$(OUT_PATH)/$(SRC_PATH)/hal/hal_battery.o \
 $(OUT_PATH)/$(SRC_PATH)/hal/hal_button.o \
 $(OUT_PATH)/$(SRC_PATH)/hal/hal_led.o \
 $(OUT_PATH)/$(SRC_PATH)/hal/hal_servo.o \

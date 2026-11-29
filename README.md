@@ -48,6 +48,12 @@ make flash DOWNLOAD_PORT=COM3
 3. 网关通过 HA Profile `0x0104`、端点 **1** 的 On/Off 服务簇 `0x0006` 发送 Off、On、Toggle。设备动作结束后上报 OnOff 属性。默认每 2 秒轮询一次父节点，入网后或按键激活时短暂改为 250 ms。
 4. Zigbee2MQTT 如未识别模型 `ServoFlip_01`，可使用 [外部转换器](zigbee2mqtt/servo-button.mjs)。复制到网关的 `external_converters` 目录，按 [Zigbee2MQTT 文档](https://www.zigbee2mqtt.io/advanced/more/external_converters.html) 加载。
 
+### 电量上报
+
+设备在入网或重连成功后上报电压和剩余电量，此后每小时上报一次。舵机正在动作或 OTA 正在传输时会推迟采样。Zigbee2MQTT 通过 Power Configuration 簇（`0x0001`）显示 `battery`（%）和 `voltage`（mV）。已入网的设备升级后可重新访谈，以刷新新增的簇。
+
+电量按两节串联 AA 的 **2200–3100 mV** 线性估算。固件默认借用 **PB4** 采样 TLSR8258 的供电电压。实板上应确认 PB4 未接其他电路，并用万用表核对读数。主控如果经过稳压，读数将随稳压输出变化，需要改用能读取电池端电压的硬件路径。采样引脚和电量端点可在板级配置中调整。[板级配置](src/include/board_8258_servo.h)
+
 ### 状态灯（PD4）
 
 - 配网：500 ms 亮、500 ms 灭。配网成功或配网窗口超时后熄灭。
@@ -61,6 +67,6 @@ make flash DOWNLOAD_PORT=COM3
 
 动作时先打开 PA1，等待 **60 ms** 让电源建立，再输出 **850 ms** 的 PWM。PWM 停止后 PC2 先拉低，随后 PA1 拉低切断舵机供电。休眠期间两脚保持低电平。冷启动恢复最后一次完成的命令状态，不主动驱动舵机。
 
-SG90 的 PWM 周期为 **20 ms**。按 **500–2500 µs** 对应 **0–180°** 的参考范围换算，默认关（Off）为 **0° / 500 µs**，开（On）为 **60° / 1167 µs**。实际角度取决于舵机和机构，两个位置均可在板级配置中独立校准。[Renesas SG90 应用笔记](https://www.renesas.com/ja/document/apn/cm-258-flex-sensor-controlled-servo-motor) · [板级配置](src/include/board_8258_servo.h)
+SG90 的 PWM 周期为 **20 ms**。按 **500–2500 µs** 对应 **0–180°** 的参考范围换算，默认关（Off）为 **0° / 500 µs**，开（On）为 **40° / 944 µs**。实际角度取决于舵机和机构，两个位置均可在板级配置中独立校准。[Renesas SG90 应用笔记](https://www.renesas.com/ja/document/apn/cm-258-flex-sensor-controlled-servo-motor) · [板级配置](src/include/board_8258_servo.h)
 
 先断开机械连杆，测试两个端点的实际角度。如果端点持续嗡响或已经碰到限位，把对应脉宽往 **1500 µs** 方向收回，每次调整 **50 µs**，再确认两端能自由到位后装回连杆。OnOff 表示固件最后执行的目标位置，板上没有机械状态反馈，断电后舵机也不会保持扭矩。

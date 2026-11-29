@@ -8,14 +8,20 @@
 #define COORDINATOR_ENDPOINT 1
 #define BUTTON_IDENTIFY_SEC 5
 
+#if BATTERY_FULL_MV <= BATTERY_EMPTY_MV
+#error Battery voltage limits are out of order
+#endif
+
 static u8 currentPosition;
+static u8 batteryVoltage = 0xff;
+static u8 batteryPercentage = 0xff;
 static u16 identifyTime;
 static ev_timer_event_t *identifyTimer;
 static u8 reportAttempts;
 static ev_timer_event_t *reportTimer;
 
 static const u16 serverClusters[] = {
-    ZCL_CLUSTER_GEN_BASIC, ZCL_CLUSTER_GEN_IDENTIFY, ZCL_CLUSTER_GEN_ON_OFF,
+    ZCL_CLUSTER_GEN_BASIC, ZCL_CLUSTER_GEN_IDENTIFY, ZCL_CLUSTER_GEN_ON_OFF, ZCL_CLUSTER_GEN_POWER_CFG,
 };
 static const u16 clientClusters[] = {ZCL_CLUSTER_GEN_IDENTIFY, ZCL_CLUSTER_OTA};
 
@@ -51,6 +57,44 @@ static const zclAttrInfo_t switchAttrs[] = {
     {ZCL_ATTRID_GLOBAL_CLUSTER_REVISION, ZCL_DATA_TYPE_UINT16, ACCESS_CONTROL_READ, (u8 *)&clusterRevision},
 };
 
+static const zclAttrInfo_t batteryAttrs[] = {
+    {ZCL_ATTRID_BATTERY_VOLTAGE, ZCL_DATA_TYPE_UINT8, ACCESS_CONTROL_READ | ACCESS_CONTROL_REPORTABLE, &batteryVoltage},
+    {ZCL_ATTRID_BATTERY_PERCENTAGE_REMAINING, ZCL_DATA_TYPE_UINT8, ACCESS_CONTROL_READ | ACCESS_CONTROL_REPORTABLE, &batteryPercentage},
+    {ZCL_ATTRID_GLOBAL_CLUSTER_REVISION, ZCL_DATA_TYPE_UINT16, ACCESS_CONTROL_READ, (u8 *)&clusterRevision},
+};
+
+static void coordinator_destination(epInfo_t *destination)
+{
+    memset(destination, 0, sizeof(*destination));
+    destination->dstAddrMode = APS_SHORT_DSTADDR_WITHEP;
+    destination->dstAddr.shortAddr = 0x0000;
+    destination->dstEp = COORDINATOR_ENDPOINT;
+    destination->profileId = HA_PROFILE_ID;
+}
+
+bool zb_cluster_report_battery(u16 millivolts)
+{
+    /* ZCL voltage is in 100 mV units and percentage is in 0.5% units. */
+    batteryVoltage = (millivolts + 50u) / 100u;
+    u16 boundedMv = millivolts;
+    if (boundedMv < BATTERY_EMPTY_MV) {
+        boundedMv = BATTERY_EMPTY_MV;
+    } else if (boundedMv > BATTERY_FULL_MV) {
+        boundedMv = BATTERY_FULL_MV;
+    }
+    batteryPercentage = (boundedMv - BATTERY_EMPTY_MV) * 200u / (BATTERY_FULL_MV - BATTERY_EMPTY_MV);
+
+    u8 payload[] = {
+        LO_UINT16(ZCL_ATTRID_BATTERY_VOLTAGE), HI_UINT16(ZCL_ATTRID_BATTERY_VOLTAGE), ZCL_DATA_TYPE_UINT8, batteryVoltage,
+        LO_UINT16(ZCL_ATTRID_BATTERY_PERCENTAGE_REMAINING), HI_UINT16(ZCL_ATTRID_BATTERY_PERCENTAGE_REMAINING),
+        ZCL_DATA_TYPE_UINT8, batteryPercentage,
+    };
+    epInfo_t destination;
+    coordinator_destination(&destination);
+    return zcl_sendCmd(APP_ENDPOINT, &destination, ZCL_CLUSTER_GEN_POWER_CFG, ZCL_CMD_REPORT, FALSE,
+        ZCL_FRAME_SERVER_CLIENT_DIR, TRUE, MANUFACTURER_CODE_NONE, ZCL_SEQ_NUM, sizeof(payload), payload) == ZCL_STA_SUCCESS;
+}
+
 static int32_t report_position(void *arg)
 {
     (void)arg;
@@ -60,11 +104,7 @@ static int32_t report_position(void *arg)
     }
 
     epInfo_t destination;
-    TL_SETSTRUCTCONTENT(destination, 0);
-    destination.dstAddrMode = APS_SHORT_DSTADDR_WITHEP;
-    destination.dstAddr.shortAddr = 0x0000;
-    destination.dstEp = COORDINATOR_ENDPOINT;
-    destination.profileId = HA_PROFILE_ID;
+    coordinator_destination(&destination);
 
     status_t status = zcl_sendReportCmd(APP_ENDPOINT, &destination, TRUE, ZCL_FRAME_SERVER_CLIENT_DIR,
         ZCL_CLUSTER_GEN_ON_OFF, ZCL_ATTRID_ONOFF, ZCL_DATA_TYPE_BOOLEAN, &currentPosition);
@@ -90,11 +130,7 @@ void zb_cluster_send_identify(void)
     }
 
     epInfo_t destination;
-    TL_SETSTRUCTCONTENT(destination, 0);
-    destination.dstAddrMode = APS_SHORT_DSTADDR_WITHEP;
-    destination.dstAddr.shortAddr = 0x0000;
-    destination.dstEp = COORDINATOR_ENDPOINT;
-    destination.profileId = HA_PROFILE_ID;
+    coordinator_destination(&destination);
 
     zcl_identify_identifyCmd(APP_ENDPOINT, &destination, FALSE, BUTTON_IDENTIFY_SEC, 0);
 }
@@ -179,6 +215,7 @@ af_simple_descriptor_t *zb_cluster_init(u8 initialPosition)
     zcl_reportingTabInit();
     zcl_basic_register(APP_ENDPOINT, MANUFACTURER_CODE_NONE, sizeof(basicAttrs) / sizeof(basicAttrs[0]), basicAttrs, NULL);
     zcl_identify_register(APP_ENDPOINT, MANUFACTURER_CODE_NONE, sizeof(identifyAttrs) / sizeof(identifyAttrs[0]), identifyAttrs, identify_command);
+    zcl_powerCfg_register(APP_ENDPOINT, MANUFACTURER_CODE_NONE, sizeof(batteryAttrs) / sizeof(batteryAttrs[0]), batteryAttrs, NULL);
     zcl_registerCluster(APP_ENDPOINT, ZCL_CLUSTER_GEN_ON_OFF, MANUFACTURER_CODE_NONE,
         sizeof(switchAttrs) / sizeof(switchAttrs[0]), switchAttrs, switch_command, NULL);
 

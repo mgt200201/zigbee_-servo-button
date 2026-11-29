@@ -188,6 +188,7 @@ static void joined(void)
         ota_queryStart(OTA_QUERY_INTERVAL_SEC);
     }
     zb_cluster_report_position();
+    app_schedule_battery_report();
 }
 
 static void bdb_initialized(u8 status, u8 hasNetwork)
