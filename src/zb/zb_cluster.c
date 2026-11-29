@@ -98,13 +98,14 @@ bool zb_cluster_report_battery(u16 millivolts)
 static int32_t report_position(void *arg)
 {
     (void)arg;
-    if (!zb_isDeviceJoinedNwk()) {
+    if (!zb_isDeviceJoinedNwk() || zb_network_is_resetting()) {
         reportTimer = NULL;
         return -1;
     }
 
     epInfo_t destination;
     coordinator_destination(&destination);
+    destination.txOptions |= APS_TX_OPT_ACK_TX;
 
     status_t status = zcl_sendReportCmd(APP_ENDPOINT, &destination, TRUE, ZCL_FRAME_SERVER_CLIENT_DIR,
         ZCL_CLUSTER_GEN_ON_OFF, ZCL_ATTRID_ONOFF, ZCL_DATA_TYPE_BOOLEAN, &currentPosition);

@@ -1401,6 +1401,10 @@ static status_t ota_imageNotifyHandler(zclIncomingAddrInfo_t *pAddrInfo, ota_ima
 		g_otaCtx.otaServerEpInfo.txOptions &= (u8)(~(u16)APS_TX_OPT_SECURITY_ENABLED);
 	}
 
+	if(otaCb){
+		otaCb->processMsgCbFunc(OTA_EVT_IMAGE_NOTIFY, ZCL_STA_SUCCESS);
+	}
+
 	ota_queryNextImageReq(pAddrInfo->srcEp, pAddrInfo->srcAddr, pAddrInfo->profileId);
 
 	return ZCL_STA_CMD_HAS_RESP;

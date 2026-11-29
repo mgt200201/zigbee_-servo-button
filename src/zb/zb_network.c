@@ -68,7 +68,9 @@ static void ota_event(u8 event, u8 status)
     if (resetPending) {
         return;
     }
-    if (event == OTA_EVT_START && status == ZCL_STA_SUCCESS) {
+    if (event == OTA_EVT_IMAGE_NOTIFY) {
+        zb_network_fast_poll();
+    } else if (event == OTA_EVT_START && status == ZCL_STA_SUCCESS) {
         otaActive = TRUE;
         if (pollTimer) {
             TL_ZB_TIMER_CANCEL(&pollTimer);

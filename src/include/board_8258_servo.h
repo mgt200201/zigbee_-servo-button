@@ -50,6 +50,6 @@ enum { VK_SW1 = 1 };
 /* SG90 positions based on the 500 to 2500 us reference range for 0 to 180 degrees. */
 #define SERVO_PERIOD_US         20000
 #define SERVO_OFF_US            500   /* Nominal 0 degrees. */
-#define SERVO_ON_US             944   /* Nominal 40 degrees. */
+#define SERVO_ON_US             1222  /* Nominal 65 degrees. */
 #define SERVO_POWER_SETTLE_MS   60
 #define SERVO_MOVE_MS           850

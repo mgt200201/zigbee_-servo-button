@@ -175,6 +175,7 @@ typedef enum{
 	OTA_EVT_START,
 	OTA_EVT_IMAGE_DONE,
 	OTA_EVT_COMPLETE,
+	OTA_EVT_IMAGE_NOTIFY,
 }ota_evt_t;
 
 typedef void (*ota_processMsg_t)( u8 evt, u8 status );

@@ -37,14 +37,14 @@ make flash DOWNLOAD_PORT=COM3
 
 1. 原固件未启用 OTA，先通过有线烧录安装具备 OTA 客户端的 `.bin`。更新 Zigbee2MQTT 外部转换器，让网关识别设备的 OTA 功能。已入网设备可重新访谈以读取新增的 OTA 客户端簇。[外部转换器](zigbee2mqtt/servo-button.mjs)
 2. 发布后续版本时，先递增 `APP_BUILD`（大版本或小版本变更时更新 `APP_RELEASE`），再执行 `make` 生成新的 `.zigbee`。当前包的厂商代码为 `0x6565`，镜像类型为 `0x0302`。[版本配置](src/include/version_cfg.h)
-3. 在 Zigbee2MQTT 中为设备提供本地 `.zigbee`，可直接指定文件或使用自定义 OTA 索引。传输期间设备保持唤醒，每 250 ms 轮询，校验通过后从新镜像启动。平时每 24 小时查询一次更新，也可响应网关发来的 Image Notify。[Zigbee2MQTT OTA 使用说明](https://www.zigbee2mqtt.io/guide/usage/ota_updates.html)
+3. 在 Zigbee2MQTT 中为设备提供本地 `.zigbee`，可直接指定文件或使用自定义 OTA 索引。传输期间设备保持唤醒，每 250 ms 轮询，校验通过后从新镜像启动。收到有效的 Image Notify 后，设备会切到 250 ms 轮询，再发送 Query Next Image。平时每 24 小时查询一次更新。[Zigbee2MQTT OTA 使用说明](https://www.zigbee2mqtt.io/guide/usage/ota_updates.html)
 
 1 MiB Flash 的两个镜像槽从 `0x00000` 和 `0x40000` 开始，各 256 KiB。NV 从 `0x80000` 开始。
 
 ## 配网与控制
 
 1. 让网关开启允许加入。新设备上电后进入约 180 秒配网窗口，LED 闪烁。默认扫描 Zigbee 信道 11–26。
-2. **单击**本地按键切换舵机目标位置。已入网时会向协调器发送持续时间为 5 秒的 Zigbee Identify 命令，并同步上报开关状态。**双击**时，有网络参数的设备会主动重连原网络，在线时也可触发；无网络参数时会开启配网窗口。按住 **5 秒**即触发 Zigbee 网络恢复出厂，LED 亮起后即可松手。设备重启后自动进入配网窗口，LED 每 500 ms 翻转。
+2. **单击**本地按键切换舵机目标位置。已入网时会向协调器发送持续时间为 5 秒的 Zigbee Identify 命令，，舵机动作结束后主动向协调器上报 OnOff 属性，上报请求 APS 确认。**双击**时，有网络参数的设备会主动重连原网络，在线时也可触发；无网络参数时会开启配网窗口。按住 **5 秒**即触发 Zigbee 网络恢复出厂，LED 亮起后即可松手。设备重启后自动进入配网窗口，LED 每 500 ms 翻转。
 3. 网关通过 HA Profile `0x0104`、端点 **1** 的 On/Off 服务簇 `0x0006` 发送 Off、On、Toggle。设备动作结束后上报 OnOff 属性。默认每 2 秒轮询一次父节点，入网后或按键激活时短暂改为 250 ms。
 4. Zigbee2MQTT 如未识别模型 `ServoFlip_01`，可使用 [外部转换器](zigbee2mqtt/servo-button.mjs)。复制到网关的 `external_converters` 目录，按 [Zigbee2MQTT 文档](https://www.zigbee2mqtt.io/advanced/more/external_converters.html) 加载。
 
@@ -67,6 +67,6 @@ make flash DOWNLOAD_PORT=COM3
 
 动作时先打开 PA1，等待 **60 ms** 让电源建立，再输出 **850 ms** 的 PWM。PWM 停止后 PC2 先拉低，随后 PA1 拉低切断舵机供电。休眠期间两脚保持低电平。冷启动恢复最后一次完成的命令状态，不主动驱动舵机。
 
-SG90 的 PWM 周期为 **20 ms**。按 **500–2500 µs** 对应 **0–180°** 的参考范围换算，默认关（Off）为 **0° / 500 µs**，开（On）为 **40° / 944 µs**。实际角度取决于舵机和机构，两个位置均可在板级配置中独立校准。[Renesas SG90 应用笔记](https://www.renesas.com/ja/document/apn/cm-258-flex-sensor-controlled-servo-motor) · [板级配置](src/include/board_8258_servo.h)
+SG90 的 PWM 周期为 **20 ms**。按 **500–2500 µs** 对应 **0–180°** 的参考范围换算，默认关（Off）为 **0° / 500 µs**，开（On）为 **65° / 1222 µs**。实际角度取决于舵机和机构，两个位置均可在板级配置中独立校准。[Renesas SG90 应用笔记](https://www.renesas.com/ja/document/apn/cm-258-flex-sensor-controlled-servo-motor) · [板级配置](src/include/board_8258_servo.h)
 
 先断开机械连杆，测试两个端点的实际角度。如果端点持续嗡响或已经碰到限位，把对应脉宽往 **1500 µs** 方向收回，每次调整 **50 µs**，再确认两端能自由到位后装回连杆。OnOff 表示固件最后执行的目标位置，板上没有机械状态反馈，断电后舵机也不会保持扭矩。
