@@ -67,6 +67,15 @@ make flash DOWNLOAD_PORT=COM3
 
 动作时先打开 PA1，等待 **60 ms** 让电源建立，再输出 **850 ms** 的 PWM。PWM 停止后 PC2 先拉低，随后 PA1 拉低切断舵机供电。休眠期间两脚保持低电平。冷启动恢复最后一次完成的命令状态，不主动驱动舵机。
 
-SG90 的 PWM 周期为 **20 ms**。按 **500–2500 µs** 对应 **0–180°** 的参考范围换算，默认关（Off）为 **0° / 500 µs**，开（On）为 **65° / 1222 µs**。实际角度取决于舵机和机构，两个位置均可在板级配置中独立校准。[Renesas SG90 应用笔记](https://www.renesas.com/ja/document/apn/cm-258-flex-sensor-controlled-servo-motor) · [板级配置](src/include/board_8258_servo.h)
+SG90 的 PWM 周期为 **20 ms**。按 **500–2500 µs** 对应 **0–180°** 的参考范围换算，默认关（Off）为 **0° / 500 µs**，开（On）为 **25° / 778 µs**。实际角度取决于舵机和机构。[Renesas SG90 应用笔记](https://www.renesas.com/ja/document/apn/cm-258-flex-sensor-controlled-servo-motor) · [板级默认值](src/include/board_8258_servo.h)
 
-先断开机械连杆，测试两个端点的实际角度。如果端点持续嗡响或已经碰到限位，把对应脉宽往 **1500 µs** 方向收回，每次调整 **50 µs**，再确认两端能自由到位后装回连杆。OnOff 表示固件最后执行的目标位置，板上没有机械状态反馈，断电后舵机也不会保持扭矩。
+从固件 **v1.0.10** 起，角度可通过端点 **1** 的自定义簇 **0xFC11** 读写，制造商代码为 **0x6565**。两个属性都是 `uint8`（`0x20`），单位为度，范围 **0–180**。
+
+| 属性 | Zigbee2MQTT 字段 | 默认值 |
+| --- | --- | --- |
+| `0x1000` | `servo_off_angle` | 0° |
+| `0x1001` | `servo_on_angle` | 25° |
+
+更新 Zigbee2MQTT 外部转换器后，可在设备的 Exposes 页面读写两项角度。也可以向 `zigbee2mqtt/<设备名>/set` 发送 `{"servo_off_angle":0,"servo_on_angle":25}`。角度保存在 Flash 中，写入后在下一次开关命令或按键切换时生效。[外部转换器](zigbee2mqtt/servo-button.mjs)
+
+先断开机械连杆，测试两个端点的实际角度。如果端点持续嗡响或已经碰到限位，把对应角度往 **90°** 方向收回，每次调整约 **5°**，再确认两端能自由到位后装回连杆。OnOff 表示固件最后执行的目标位置，板上没有机械状态反馈，断电后舵机也不会保持扭矩。

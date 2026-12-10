@@ -504,6 +504,7 @@ typedef status_t (*cluster_registerFunc_t)(u8 endpoint, u16 manuCode, u8 attrNum
  *  @brief  Definition for ZCL Hook function format.
  */
 typedef void (*zcl_hookFn_t)(zclIncoming_t *pInHdlrMsg);
+typedef status_t (*zcl_attrWriteHandler_t)(const zclWriteRec_t *records, u8 count);
 
 
 /**
@@ -513,6 +514,7 @@ typedef struct {
 	const zclAttrInfo_t *attrTable;
 	cluster_cmdHdlr_t 	cmdHandlerFunc;
 	cluster_forAppCb_t 	clusterAppCb;
+	zcl_attrWriteHandler_t attrWriteHandler;
 	u16 clusterID;
 	u16 manuCode;
 	u8 	endpoint;

@@ -106,6 +106,7 @@ _CODE_ZCL_ void zcl_reset(void)
 		zcl_vars.clusterList[i].attrTable = NULL;
 		zcl_vars.clusterList[i].cmdHandlerFunc = NULL;
 		zcl_vars.clusterList[i].clusterAppCb = NULL;
+		zcl_vars.clusterList[i].attrWriteHandler = NULL;
 	}
 }
 
@@ -562,6 +563,10 @@ _CODE_ZCL_ status_t zcl_attrWrite(u8 endpoint, u16 clusterId, zclWriteRec_t *pWr
 	}
 
 	if(enable){
+		clusterInfo_t *cluster = zcl_findCluster(endpoint, clusterId);
+		if(cluster && cluster->attrWriteHandler){
+			return cluster->attrWriteHandler(pWriteRec, 1);
+		}
 		return zcl_setAttrVal(endpoint, clusterId, pWriteRec->attrID, pWriteRec->attrData);
 	}else{
 		return ZCL_STA_SUCCESS;
@@ -838,7 +843,7 @@ _CODE_ZCL_ void zcl_cmdHandler(void *pCmd)
 		}else{/* Cluster command */
 			clusterInfo_t *pCluster = zcl_findCluster(pApsdeInd->indInfo.dst_ep, pApsdeInd->indInfo.cluster_id);
 
-			if(!pCluster || (pCluster && (pCluster->manuCode != inMsg.hdr.manufCode))){
+			if(!pCluster || !pCluster->cmdHandlerFunc || pCluster->manuCode != inMsg.hdr.manufCode){
 				status = (inMsg.hdr.manufCode == MANUFACTURER_CODE_NONE) ? ZCL_STA_UNSUP_CLUSTER_COMMAND : ZCL_STA_UNSUP_MANU_CLUSTER_COMMAND;
 			}else{
 				/* Check if basic device enable support */
@@ -1434,14 +1439,24 @@ _CODE_ZCL_ status_t zcl_writeUndividedHandler(zclIncoming_t *pCmd)
 	pWriteRspCmd->numAttr = pWriteCmd->numAttr;
 
 	if(needWrite){
-		for(u8 i = 0; i < pWriteCmd->numAttr; i++){
-			pWriteRec = &(pWriteCmd->attrList[i]);
-			
-			zcl_attrWrite(endpoint, clusterId, pWriteRec, TRUE);
+		clusterInfo_t *cluster = zcl_findCluster(endpoint, clusterId);
+		status = ZCL_STA_SUCCESS;
+		if(cluster && cluster->attrWriteHandler){
+			status = cluster->attrWriteHandler(pWriteCmd->attrList, pWriteCmd->numAttr);
+		}else{
+			for(u8 i = 0; i < pWriteCmd->numAttr; i++){
+				zcl_attrWrite(endpoint, clusterId, &pWriteCmd->attrList[i], TRUE);
+			}
 		}
-		
-		pWriteRspCmd->numAttr = 1;
-		pWriteRspCmd->attrList[0].status = ZCL_STA_SUCCESS;
+
+		if(status == ZCL_STA_SUCCESS){
+			pWriteRspCmd->numAttr = 1;
+			pWriteRspCmd->attrList[0].status = ZCL_STA_SUCCESS;
+		}else{
+			for(u8 i = 0; i < pWriteCmd->numAttr; i++){
+				pWriteRspCmd->attrList[i].status = status;
+			}
+		}
 	}
 
 	epInfo_t dstEp;

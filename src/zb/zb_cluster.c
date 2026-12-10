@@ -1,18 +1,24 @@
 #include "tl_common.h"
 #include "zcl_include.h"
 #include "app_main.h"
+#include "svc/svc_servo.h"
 #include "zb_cluster.h"
 #include "zb_network.h"
 
 #define APP_ENDPOINT 1
 #define COORDINATOR_ENDPOINT 1
 #define BUTTON_IDENTIFY_SEC 5
+#define SERVO_CONFIG_CLUSTER 0xFC11
+#define SERVO_ATTR_OFF_ANGLE 0x1000
+#define SERVO_ATTR_ON_ANGLE 0x1001
 
 #if BATTERY_FULL_MV <= BATTERY_EMPTY_MV
 #error Battery voltage limits are out of order
 #endif
 
 static u8 currentPosition;
+static u8 servoOffAngle;
+static u8 servoOnAngle;
 static u8 batteryVoltage = 0xff;
 static u8 batteryPercentage = 0xff;
 static u16 identifyTime;
@@ -22,6 +28,7 @@ static ev_timer_event_t *reportTimer;
 
 static const u16 serverClusters[] = {
     ZCL_CLUSTER_GEN_BASIC, ZCL_CLUSTER_GEN_IDENTIFY, ZCL_CLUSTER_GEN_ON_OFF, ZCL_CLUSTER_GEN_POWER_CFG,
+    SERVO_CONFIG_CLUSTER,
 };
 static const u16 clientClusters[] = {ZCL_CLUSTER_GEN_IDENTIFY, ZCL_CLUSTER_OTA};
 
@@ -62,6 +69,39 @@ static const zclAttrInfo_t batteryAttrs[] = {
     {ZCL_ATTRID_BATTERY_PERCENTAGE_REMAINING, ZCL_DATA_TYPE_UINT8, ACCESS_CONTROL_READ | ACCESS_CONTROL_REPORTABLE, &batteryPercentage},
     {ZCL_ATTRID_GLOBAL_CLUSTER_REVISION, ZCL_DATA_TYPE_UINT16, ACCESS_CONTROL_READ, (u8 *)&clusterRevision},
 };
+
+static const zclAttrInfo_t servoConfigAttrs[] = {
+    {SERVO_ATTR_OFF_ANGLE, ZCL_DATA_TYPE_UINT8, ACCESS_CONTROL_READ | ACCESS_CONTROL_WRITE, &servoOffAngle},
+    {SERVO_ATTR_ON_ANGLE, ZCL_DATA_TYPE_UINT8, ACCESS_CONTROL_READ | ACCESS_CONTROL_WRITE, &servoOnAngle},
+    {ZCL_ATTRID_GLOBAL_CLUSTER_REVISION, ZCL_DATA_TYPE_UINT16, ACCESS_CONTROL_READ, (u8 *)&clusterRevision},
+};
+
+static status_t write_servo_config(const zclWriteRec_t *records, u8 count)
+{
+    if (zb_network_is_resetting()) {
+        return ZCL_STA_ACTION_DENIED;
+    }
+
+    u8 off = servoOffAngle;
+    u8 on = servoOnAngle;
+    for (u8 i = 0; i < count; i++) {
+        u8 angle = records[i].attrData[0];
+        if (angle > SERVO_MAX_ANGLE) {
+            return ZCL_STA_INVALID_VALUE;
+        }
+        if (records[i].attrID == SERVO_ATTR_OFF_ANGLE) {
+            off = angle;
+        } else {
+            on = angle;
+        }
+    }
+    if (!svc_servo_set_angles(off, on)) {
+        return ZCL_STA_FAILURE;
+    }
+    servoOffAngle = off;
+    servoOnAngle = on;
+    return ZCL_STA_SUCCESS;
+}
 
 static void coordinator_destination(epInfo_t *destination)
 {
@@ -210,6 +250,8 @@ static status_t switch_command(zclIncoming_t *command)
 af_simple_descriptor_t *zb_cluster_init(u8 initialPosition)
 {
     currentPosition = initialPosition;
+    servoOffAngle = svc_servo_angle(FALSE);
+    servoOnAngle = svc_servo_angle(TRUE);
     af_powerDescPowerModeUpdate(POWER_MODE_RECEIVER_COMES_PERIODICALLY);
     zcl_init(NULL);
     af_endpointRegister(APP_ENDPOINT, &endpoint, zcl_rx_handler, NULL);
@@ -219,6 +261,10 @@ af_simple_descriptor_t *zb_cluster_init(u8 initialPosition)
     zcl_powerCfg_register(APP_ENDPOINT, MANUFACTURER_CODE_NONE, sizeof(batteryAttrs) / sizeof(batteryAttrs[0]), batteryAttrs, NULL);
     zcl_registerCluster(APP_ENDPOINT, ZCL_CLUSTER_GEN_ON_OFF, MANUFACTURER_CODE_NONE,
         sizeof(switchAttrs) / sizeof(switchAttrs[0]), switchAttrs, switch_command, NULL);
+    if (zcl_registerCluster(APP_ENDPOINT, SERVO_CONFIG_CLUSTER, MANUFACTURER_CODE_TELINK,
+            sizeof(servoConfigAttrs) / sizeof(servoConfigAttrs[0]), servoConfigAttrs, NULL, NULL) == ZCL_STA_SUCCESS) {
+        zcl_findCluster(APP_ENDPOINT, SERVO_CONFIG_CLUSTER)->attrWriteHandler = write_servo_config;
+    }
 
     return &endpoint;
 }

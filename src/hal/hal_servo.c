@@ -11,14 +11,11 @@
 #if SERVO_PERIOD_US <= SERVO_MAX_PULSE_US || SERVO_PERIOD_US > 65535
 #error Servo PWM period is out of range
 #endif
-#if SERVO_OFF_US < SERVO_MIN_PULSE_US || SERVO_OFF_US > SERVO_MAX_PULSE_US || \
-    SERVO_ON_US < SERVO_MIN_PULSE_US || SERVO_ON_US > SERVO_MAX_PULSE_US
-#error SG90 endpoint pulse width is out of range
-#endif
 
 static enum { SERVO_IDLE, SERVO_POWERING, SERVO_MOVING } phase;
 static u32 phaseStarted;
 static u8 target;
+static u16 targetPulseUs;
 static bool completed;
 
 static void output_low(GPIO_PinTypeDef pin)
@@ -48,22 +45,24 @@ static void start_pwm(void)
     pwm_stop(PWM0_ID);
     pwm_set_clk(CLOCK_SYS_CLOCK_HZ, SERVO_PWM_CLOCK_HZ);
     pwm_set_mode(PWM0_ID, PWM_NORMAL_MODE);
-    pwm_set_cycle_and_duty(PWM0_ID, SERVO_PERIOD_US, target ? SERVO_ON_US : SERVO_OFF_US);
+    pwm_set_cycle_and_duty(PWM0_ID, SERVO_PERIOD_US, targetPulseUs);
     gpio_set_func(SERVO_PWM_PIN, AS_PWM0);
     pwm_start(PWM0_ID);
     phaseStarted = clock_time();
     phase = SERVO_MOVING;
 }
 
-void servo_request(bool on)
+void servo_request(bool on, u8 angle)
 {
     target = on;
+    targetPulseUs = SERVO_MIN_PULSE_US +
+        ((u32)angle * (SERVO_MAX_PULSE_US - SERVO_MIN_PULSE_US) + SERVO_MAX_ANGLE / 2) / SERVO_MAX_ANGLE;
     if (phase == SERVO_IDLE) {
         gpio_write(SERVO_POWER_PIN, 1);
         phaseStarted = clock_time();
         phase = SERVO_POWERING;
     } else if (phase == SERVO_MOVING) {
-        pwm_set_cycle_and_duty(PWM0_ID, SERVO_PERIOD_US, target ? SERVO_ON_US : SERVO_OFF_US);
+        pwm_set_cycle_and_duty(PWM0_ID, SERVO_PERIOD_US, targetPulseUs);
         phaseStarted = clock_time();
     }
 }
