@@ -876,6 +876,8 @@ _CODE_ZCL_ void zcl_cmdHandler(void *pCmd)
 
 	if(zcl_vars.hookFn && toAppFlg && inMsg.attrCmd){
 		zcl_vars.hookFn(&inMsg);
+	}
+	if(inMsg.attrCmd){
 		ev_buf_free(inMsg.attrCmd);
 	}
 
