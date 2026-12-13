@@ -14,7 +14,8 @@
 #define LEAVE_TIMEOUT_MS 2000
 #define LEAVE_PERSIST_MS 300
 #define REJOIN_RETRY_MS 10000
-#define REJOIN_MAX_ATTEMPTS 3
+#define REJOIN_BACKOFF_MS 60000
+#define REJOIN_FAST_ATTEMPTS 3
 #define OTA_QUERY_INTERVAL_SEC (24u * 60u * 60u)
 
 #if !FLASH_CAP_SIZE_1M || BOOT_LOADER_MODE || FLASH_ADDR_OF_APP_FW != 0 || \
@@ -30,8 +31,10 @@ static bool otaActive;
 static u8 rejoinAttempts;
 static ev_timer_event_t *commissionTimer;
 static ev_timer_event_t *resetTimer;
-static ev_timer_event_t *retryTimer;
 static ev_timer_event_t *pollTimer;
+
+static int32_t attempt_join(void *arg);
+static ev_timer_event_t retryTimer = {.cb = attempt_join};
 
 static bdb_commissionSetting_t commissionSettings = {
     .linkKey.tcLinkKey.keyType = SS_GLOBAL_LINK_KEY,
@@ -104,9 +107,7 @@ static void stop_commissioning(void)
     if (commissionTimer) {
         TL_ZB_TIMER_CANCEL(&commissionTimer);
     }
-    if (retryTimer) {
-        TL_ZB_TIMER_CANCEL(&retryTimer);
-    }
+    ev_unon_timer(&retryTimer);
     app_refresh_led();
 }
 
@@ -118,22 +119,14 @@ static int32_t stop_commissioning_timer(void *arg)
     return -1;
 }
 
-static void schedule_join(u32 delayMs);
-
-static void rejoin_failed(void)
+static u32 rejoin_retry_delay(void)
 {
-    if (rejoinAttempts < REJOIN_MAX_ATTEMPTS) {
-        schedule_join(REJOIN_RETRY_MS);
-    } else {
-        rejoining = FALSE;
-        app_refresh_led();
-    }
+    return rejoinAttempts < REJOIN_FAST_ATTEMPTS ? REJOIN_RETRY_MS : REJOIN_BACKOFF_MS;
 }
 
 static int32_t attempt_join(void *arg)
 {
     (void)arg;
-    retryTimer = NULL;
     if (resetPending) {
         rejoining = FALSE;
         app_refresh_led();
@@ -141,30 +134,32 @@ static int32_t attempt_join(void *arg)
     }
     if (zb_isDeviceFactoryNew()) {
         if (commissioning && bdb_networkSteerStart() == BDB_STATE_COMMISSIONING_BUSY) {
-            retryTimer = TL_ZB_TIMER_SCHEDULE(attempt_join, NULL, 500);
+            return 500;
         }
-    } else if (rejoinAttempts < REJOIN_MAX_ATTEMPTS) {
-        if (!bdb_isIdle()) {
-            retryTimer = TL_ZB_TIMER_SCHEDULE(attempt_join, NULL, 500);
-            if (!retryTimer) {
-                rejoining = FALSE;
-                app_refresh_led();
-            }
-        } else {
-            ++rejoinAttempts;
-            if (zb_rejoinReq(zb_apsChannelMaskGet(), g_bdbAttrs.scanDuration) != RET_OK) {
-                rejoin_failed();
-            }
-        }
+        return -1;
     }
+    if (!bdb_isIdle()) {
+        return 500;
+    }
+
+    if (rejoinAttempts < REJOIN_FAST_ATTEMPTS) {
+        ++rejoinAttempts;
+    }
+    if (zb_rejoinReq(zb_apsChannelMaskGet(), g_bdbAttrs.scanDuration) != RET_OK) {
+        rejoining = rejoinAttempts < REJOIN_FAST_ATTEMPTS;
+        app_refresh_led();
+        return rejoin_retry_delay();
+    }
+    rejoining = TRUE;
+    app_refresh_led();
     return -1;
 }
 
 static void schedule_join(u32 delayMs)
 {
-    if (!retryTimer && !resetPending) {
-        retryTimer = TL_ZB_TIMER_SCHEDULE(attempt_join, NULL, delayMs);
-        rejoining = retryTimer != NULL && !zb_isDeviceFactoryNew();
+    if (!resetPending && !ev_timer_exist(&retryTimer)) {
+        ev_on_timer(&retryTimer, delayMs);
+        rejoining = !zb_isDeviceFactoryNew() && rejoinAttempts < REJOIN_FAST_ATTEMPTS;
         app_refresh_led();
     }
 }
@@ -190,7 +185,7 @@ static void joined(void)
         ota_queryStart(OTA_QUERY_INTERVAL_SEC);
     }
     zb_cluster_report_position();
-    app_schedule_battery_report();
+    zb_cluster_start_battery_reporting();
 }
 
 static void bdb_initialized(u8 status, u8 hasNetwork)
@@ -224,15 +219,15 @@ static void bdb_result(u8 status, void *arg)
         }
         break;
     case BDB_COMMISSION_STA_PARENT_LOST:
-        if (rejoining) {
-            rejoin_failed();
+        if (rejoining || ev_timer_exist(&retryTimer)) {
+            schedule_join(rejoin_retry_delay());
         } else {
             rejoinAttempts = 0;
             schedule_join(1000);
         }
         break;
     case BDB_COMMISSION_STA_REJOIN_FAILURE:
-        rejoin_failed();
+        schedule_join(rejoin_retry_delay());
         break;
     default:
         break;
@@ -311,12 +306,10 @@ void zb_network_request_join(void)
         return;
     }
     /* With no retry timer, the stack is already handling a rejoin request. */
-    if (rejoining && !retryTimer) {
+    if (rejoining && !ev_timer_exist(&retryTimer)) {
         return;
     }
-    if (retryTimer) {
-        TL_ZB_TIMER_CANCEL(&retryTimer);
-    }
+    ev_unon_timer(&retryTimer);
     rejoinAttempts = 0;
     schedule_join(1);
 }

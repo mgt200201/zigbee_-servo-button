@@ -1785,6 +1785,10 @@ _CODE_ZCL_ status_t zcl_configureReporting(u8 endpoint, u16 profileId, u16 clust
 		//TODO: timeout period
 		return ZCL_STA_UNSUPPORTED_ATTRIBUTE;
 	}
+	if(pCfgReportRec->maxReportInt && pCfgReportRec->maxReportInt != 0xFFFF &&
+	   pCfgReportRec->minReportInt > pCfgReportRec->maxReportInt){
+		return ZCL_STA_INVALID_VALUE;
+	}
 
 	reportCfgInfo_t *pEntry = zcl_reportCfgInfoEntryFind(endpoint, clusterId, pCfgReportRec->attrID);
 
@@ -1968,6 +1972,7 @@ _CODE_ZCL_ status_t zcl_readReportCfgHandler(zclIncoming_t *pCmd)
 	pReadReportCfgRspCmd->numAttr = pReadReportCfgCmd->numAttr;
 
 	for(u8 i = 0; i < pReadReportCfgCmd->numAttr; i++){
+		status = ZCL_STA_SUCCESS;
 		zclAttrInfo_t *pAttrEntry = zcl_findAttribute(endpoint, clusterId, pReadReportCfgCmd->attrList[i].attrID);
 		if(pAttrEntry){
 			if(pReadReportCfgCmd->attrList[i].direction == ZCL_SEND_ATTR_REPORTS){

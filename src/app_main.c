@@ -1,47 +1,12 @@
 #include "tl_common.h"
 #include "zb_api.h"
 #include "app_main.h"
-#include "hal/hal_battery.h"
 #include "hal/hal_button.h"
 #include "hal/hal_led.h"
 #include "svc/svc_pm.h"
 #include "svc/svc_servo.h"
 #include "zb/zb_cluster.h"
 #include "zb/zb_network.h"
-
-#define BATTERY_REPORT_INTERVAL_MS (60 * 60 * 1000)
-#define BATTERY_REPORT_RETRY_MS 2000
-
-static ev_timer_event_t *batteryTimer;
-static u8 batteryReportAttempts;
-
-static int32_t report_battery(void *arg)
-{
-    (void)arg;
-    if (zb_network_is_resetting() || !zb_isDeviceJoinedNwk()) {
-        batteryTimer = NULL;
-        return -1;
-    }
-    if (svc_servo_busy() || zb_network_ota_active()) {
-        return BATTERY_REPORT_RETRY_MS;
-    }
-
-    u16 millivolts = battery_read_mv();
-    if (millivolts && !zb_cluster_report_battery(millivolts) && ++batteryReportAttempts < 3) {
-        return BATTERY_REPORT_RETRY_MS;
-    }
-    batteryReportAttempts = 0;
-    return BATTERY_REPORT_INTERVAL_MS;
-}
-
-void app_schedule_battery_report(void)
-{
-    if (batteryTimer) {
-        TL_ZB_TIMER_CANCEL(&batteryTimer);
-    }
-    batteryReportAttempts = 0;
-    batteryTimer = TL_ZB_TIMER_SCHEDULE(report_battery, NULL, 1000);
-}
 
 void app_servo_command(app_servo_command_t command)
 {
