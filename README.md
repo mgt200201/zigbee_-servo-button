@@ -45,7 +45,7 @@ make flash DOWNLOAD_PORT=COM3
 
 1. 让网关开启允许加入。新设备上电后进入约 180 秒配网窗口，LED 闪烁。默认扫描 Zigbee 信道 11–26。
 2. **单击**本地按键切换舵机目标位置。已入网时会向协调器发送持续时间为 5 秒的 Zigbee Identify 命令，，舵机动作结束后主动向协调器上报 OnOff 属性，上报请求 APS 确认。**双击**时，有网络参数的设备会主动重连原网络，在线时也可触发；无网络参数时会开启配网窗口。按住 **5 秒**即触发 Zigbee 网络恢复出厂，LED 亮起后即可松手。设备重启后自动进入配网窗口，LED 每 500 ms 翻转。
-3. 网关通过 HA Profile `0x0104`、端点 **1** 的 On/Off 服务簇 `0x0006` 发送 Off、On、Toggle。设备动作结束后上报 OnOff 属性。默认每 2 秒轮询一次父节点，入网后或按键激活时短暂改为 250 ms。
+3. 网关通过 HA Profile `0x0104`、端点 **1** 的 On/Off 服务簇 `0x0006` 发送 Off、On、Toggle。设备动作结束后上报 OnOff 属性。默认每 1 秒轮询一次父节点，入网后或按键激活时短暂改为 250 ms。
 4. Zigbee2MQTT 如未识别模型 `ServoFlip_01`，可使用 [外部转换器](zigbee2mqtt/servo-button.mjs)。复制到网关的 `external_converters` 目录，按 [Zigbee2MQTT 文档](https://www.zigbee2mqtt.io/advanced/more/external_converters.html) 加载。
 
 ### 电量上报

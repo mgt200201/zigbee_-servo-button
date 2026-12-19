@@ -6,7 +6,7 @@
 #include "zb_cluster.h"
 #include "zb_network.h"
 
-#define POLL_IDLE_MS 2000
+#define POLL_IDLE_MS 1000
 #define POLL_FAST_MS 250
 #define POLL_FAST_WINDOW_MS 30000
 #define COMMISSION_WINDOW_MS 180000
